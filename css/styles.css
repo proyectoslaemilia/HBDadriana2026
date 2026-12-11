@@ -215,3 +215,17 @@ body.playing #bg .slide{animation-play-state:paused}
 .env-to{transition:opacity .35s ease}
 #env-scene.opening .env-to{opacity:0}
 #env-scene.opening .env-tap{animation:none;opacity:0;transition:opacity .3s}
+
+/* ───────── Botón de música de fondo ───────── */
+.music-toggle{position:fixed;z-index:30;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));
+  width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(246,236,220,.9);color:var(--red);border:1.5px solid rgba(200,16,46,.35);
+  box-shadow:0 4px 14px rgba(60,20,10,.22);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  opacity:0;transform:scale(.8);pointer-events:none;transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.music-toggle.show{opacity:1;transform:scale(1);pointer-events:auto}
+.music-toggle:active{transform:scale(.93)}
+.music-toggle svg{width:22px;height:22px;display:block}
+.music-toggle .ico-off{display:none}
+.music-toggle.muted{color:var(--ink-soft)}
+.music-toggle.muted .ico-on{display:none}
+.music-toggle.muted .ico-off{display:block}

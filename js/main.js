@@ -69,6 +69,7 @@
     }, 1900);
   }
   env.addEventListener('click', openEnvelope);
+  env.addEventListener('click', function () { startBgMusic(); });   // música de fondo: arranca con el toque al sobre (gesto del usuario, necesario en iPhone)
   $('.letter-paper').addEventListener('click', function () { intro.classList.add('skip'); });
 
   $('#letter-next').addEventListener('click', function () {
@@ -118,10 +119,23 @@
   function play() { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
   big.addEventListener('click', play);
   v.addEventListener('play', function () { wrap.classList.add('playing'); document.body.classList.add('playing'); });
+  v.addEventListener('playing', function () {   // el video suena: la música de fondo se va con fundido
+    mVideoSonando = true;
+    if (mStarted && !bgm.paused) mFadeTo(0, 900, function () { if (mVideoSonando) bgm.pause(); });
+  });
   v.addEventListener('pause', function () { document.body.classList.remove('playing'); });
+  v.addEventListener('pause', function () {
+    if (mSwitching) return;
+    mVideoSonando = false; mTarget = VOL_TRAS_VIDEO; mResume(1500);
+  });
+  v.addEventListener('playing', function () { mSwitching = false; });
   v.addEventListener('ended', function () { wrap.classList.remove('playing'); document.body.classList.remove('playing'); });
+  v.addEventListener('ended', function () {
+    mVideoSonando = false; mTarget = VOL_TRAS_VIDEO; mResume(1500);
+  });
   lite.addEventListener('click', function () {
     var t = v.currentTime || 0, was = !v.paused;
+    if (was) mSwitching = true;   // el cambio de calidad pausa y reanuda el video: no debe regresar la música
     isLite = !isLite;
     v.src = isLite ? LITE : HD;
     v.load();
@@ -131,5 +145,82 @@
       if (was) play();
     });
     lite.textContent = isLite ? 'Ver en calidad HD' : '¿Con datos móviles? Ver versión ligera';
+  });
+
+  /* ── Música de fondo (instrumental del final del video, en loop) ──
+     · Arranca al tocar el sobre, con fundido de ~2 s hasta volumen 0.35.
+     · Se pausa (con fundido) cuando el video empieza; vuelve bajita (0.25) al pausar o terminar el video.
+     · Botón flotante para silenciar; la preferencia se guarda en sessionStorage. */
+  var bgm = $('#bg-music'), mtog = $('#music-toggle');
+  var M_KEY = 'adriana-musica-silenciada';
+  var VOL_INICIO = 0.35, VOL_TRAS_VIDEO = 0.25;
+  var mSwitching = false, mStarted = false, mMuted = false, mTarget = VOL_INICIO, mFade = null, mVideoSonando = false;
+  var actx = null, mGain = null, mLevel = 0;
+  function mGet() { return mGain ? mGain.gain.value : bgm.volume; }
+  function mSet(x) {
+    x = Math.max(0, Math.min(1, x)); mLevel = x;
+    if (mGain) { try { mGain.gain.setValueAtTime(x, actx.currentTime); } catch (e) { mGain.gain.value = x; } }
+    else { try { bgm.volume = x; } catch (e) {} }
+  }
+  function mSetupGain() {   // se llama dentro del toque al sobre
+    if (actx || !bgm) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      actx = new AC();
+      var src = actx.createMediaElementSource(bgm);
+      mGain = actx.createGain();
+      mGain.gain.value = mLevel;
+      src.connect(mGain); mGain.connect(actx.destination);
+      bgm.volume = 1;   // el volumen real lo controla mGain
+    } catch (e) { actx = null; mGain = null; }
+  }
+  function mUnlockCtx() {
+    if (actx && actx.state !== 'running') { try { var r = actx.resume(); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
+  }
+  try { mMuted = sessionStorage.getItem(M_KEY) === '1'; } catch (e) {}
+
+  function mFadeTo(to, ms, done) {
+    if (mFade) { cancelAnimationFrame(mFade); mFade = null; }
+    var from = mGet(), t0 = performance.now();
+    function step(now) {
+      var k = ms > 0 ? Math.min(1, (now - t0) / ms) : 1;
+      var e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;   // ease-in-out
+      mSet(from + (to - from) * e);
+      if (k < 1) mFade = requestAnimationFrame(step);
+      else { mFade = null; if (done) done(); }
+    }
+    mFade = requestAnimationFrame(step);
+  }
+  function mPlay() {
+    try { var p = bgm.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+  function mResume(ms) {
+    if (!mStarted || mMuted || mVideoSonando) return;
+    mPlay();
+    mFadeTo(mTarget, ms);
+  }
+  function startBgMusic() {
+    if (mStarted || !bgm) return;
+    mStarted = true;
+    mSetupGain(); mUnlockCtx();
+    mSet(0);
+    mTarget = VOL_INICIO;
+    if (!mMuted) { mPlay(); mFadeTo(VOL_INICIO, 2000); }   // dentro del gesto del usuario
+    mtog.hidden = false;
+    mtog.classList.toggle('muted', mMuted);
+    mtog.setAttribute('aria-pressed', mMuted ? 'true' : 'false');
+    mtog.setAttribute('aria-label', mMuted ? 'Activar música de fondo' : 'Silenciar música de fondo');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { mtog.classList.add('show'); }); });
+  }
+  if (mtog) mtog.addEventListener('click', function () {
+    mUnlockCtx();
+    mMuted = !mMuted;
+    try { sessionStorage.setItem(M_KEY, mMuted ? '1' : '0'); } catch (e) {}
+    mtog.classList.toggle('muted', mMuted);
+    mtog.setAttribute('aria-pressed', mMuted ? 'true' : 'false');
+    mtog.setAttribute('aria-label', mMuted ? 'Activar música de fondo' : 'Silenciar música de fondo');
+    if (mMuted) mFadeTo(0, 400, function () { if (mMuted) bgm.pause(); });
+    else mResume(800);
   });
 })();
